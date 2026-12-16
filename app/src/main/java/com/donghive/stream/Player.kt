@@ -2,10 +2,12 @@ package com.donghive.stream
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -23,7 +25,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -64,6 +68,20 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 private fun String.norm() = trimEnd('/')
+
+private fun embedPage(src: String): String {
+    val s = src.replace("\"", "&quot;")
+    val inner = if (Regex("""\.(mp4|m3u8|webm)(\?|$)""").containsMatchIn(src)) {
+        """<video src="$s" controls autoplay playsinline style="position:absolute;inset:0;width:100%;height:100%;background:#000"></video>"""
+    } else {
+        """<iframe src="$s" allowfullscreen webkitallowfullscreen mozallowfullscreen
+            allow="autoplay; fullscreen; encrypted-media; picture-in-picture"></iframe>"""
+    }
+    return """<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}
+        iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style></head>
+        <body>$inner</body></html>"""
+}
 
 @Composable
 fun PlayerScreen(
@@ -126,7 +144,7 @@ fun PlayerScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Color.Black)) {
+    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") }
             Text(
@@ -140,7 +158,7 @@ fun PlayerScreen(
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
             val cur = d?.mirrors?.getOrNull(sel)
             when {
-                cur != null -> PlayerWebView(cur.url, Modifier.fillMaxSize())
+                cur != null -> PlayerWebView(cur.url, cur.embed, Modifier.fillMaxSize())
                 state is UiState.Loading -> Loading()
             }
         }
@@ -150,7 +168,7 @@ fun PlayerScreen(
             is UiState.Error -> ErrorView(s.msg) { state = UiState.Loading; tick++ }
             is UiState.Ok -> {
                 val listState = rememberLazyListState()
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
                     item {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                             Text(
@@ -203,6 +221,13 @@ fun PlayerScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
+                    }
+                    item {
+                        OutlinedButton(
+                            onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) },
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            shape = RoundedCornerShape(14.dp),
+                        ) { Text("Buka di browser") }
                     }
                     if (eps.isNotEmpty()) {
                         item { SectionTitle("Pilih Episode (${eps.size})") }
@@ -267,9 +292,9 @@ private fun EpisodeStrip(eps: List<Episode>, current: Int, onEpisode: (String) -
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun PlayerWebView(url: String, modifier: Modifier = Modifier) {
+fun PlayerWebView(url: String, embed: Boolean, modifier: Modifier = Modifier) {
     val activity = LocalContext.current as Activity
-    key(url) {
+    key(url, embed) {
         AndroidView(
             modifier = modifier,
             factory = { ctx ->
@@ -284,14 +309,25 @@ fun PlayerWebView(url: String, modifier: Modifier = Modifier) {
                         setSupportMultipleWindows(false)
                         mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                         userAgentString = Repo.UA
+                        useWideViewPort = true
+                        loadWithOverviewMode = true
+                        allowContentAccess = true
                     }
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     webViewClient = object : WebViewClient() {
                         // Blokir iklan/popup: klik user yang mengarah ke host lain diabaikan.
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                             request.isForMainFrame && request.hasGesture() && request.url.host != host
                     }
                     webChromeClient = FullscreenClient(activity)
-                    loadUrl(url, mapOf("Referer" to Repo.BASE + "/"))
+                    if (embed) {
+                        // Muat embed di dalam halaman milik donghive.vip supaya pemutar menerima
+                        // referer/origin induk yang benar (penyebab umum layar hitam).
+                        loadDataWithBaseURL(Repo.BASE + "/", embedPage(url), "text/html", "utf-8", null)
+                    } else {
+                        loadUrl(url, mapOf("Referer" to Repo.BASE + "/"))
+                    }
                 }
             },
             onRelease = { it.destroy() },
@@ -302,6 +338,9 @@ fun PlayerWebView(url: String, modifier: Modifier = Modifier) {
 private class FullscreenClient(private val activity: Activity) : WebChromeClient() {
     private var custom: View? = null
     private var callback: WebChromeClient.CustomViewCallback? = null
+
+    override fun getDefaultVideoPoster(): android.graphics.Bitmap =
+        android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
 
     override fun onShowCustomView(view: View, cb: WebChromeClient.CustomViewCallback) {
         if (custom != null) {

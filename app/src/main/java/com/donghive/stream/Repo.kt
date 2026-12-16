@@ -23,7 +23,7 @@ data class Detail(
     val genres: List<String>,
     val episodes: List<Episode>,
 )
-data class Mirror(val name: String, val url: String)
+data class Mirror(val name: String, val url: String, val embed: Boolean = true)
 data class PlayerData(
     val title: String,
     val mirrors: List<Mirror>,
@@ -165,11 +165,13 @@ object Repo {
             mirrors += Mirror(o.text().ifBlank { "Server ${mirrors.size + 1}" }, u)
         }
         if (mirrors.isEmpty()) {
-            d.selectFirst("#pembed iframe, .video-content iframe")?.attr("src")
-                ?.takeIf { it.isNotBlank() }
+            val bad = Regex("disqus|facebook|twitter|google\\.com/recaptcha|youtube\\.com/embed/videoseries")
+            d.select("#pembed iframe, .video-content iframe, .player-embed iframe, .megavid iframe, iframe[src]")
+                .map { it.attr("src") }
+                .firstOrNull { it.isNotBlank() && !bad.containsMatchIn(it) }
                 ?.let { mirrors += Mirror("Default", if (it.startsWith("//")) "https:$it" else it) }
         }
-        mirrors += Mirror("Halaman Web", url)
+        mirrors += Mirror("Halaman Web", url, embed = false)
         return PlayerData(
             title = d.selectFirst("h1.entry-title")?.text().orEmpty(),
             mirrors = mirrors,

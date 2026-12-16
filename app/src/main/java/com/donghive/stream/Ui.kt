@@ -2,6 +2,23 @@ package com.donghive.stream
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
+import coil.compose.SubcomposeAsyncImage
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,7 +73,92 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-val NavPad = 100.dp
+val NavPad = 116.dp
+
+@Composable
+fun shimmerBrush(): Brush {
+    val t = rememberInfiniteTransition(label = "shimmer")
+    val x by t.animateFloat(
+        initialValue = 0f,
+        targetValue = 1600f,
+        animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing)),
+        label = "x",
+    )
+    return Brush.linearGradient(
+        listOf(Color(0xFF111116), Color(0xFF22222B), Color(0xFF111116)),
+        start = Offset(x - 400f, 0f),
+        end = Offset(x, 200f),
+    )
+}
+
+@Composable
+fun ShimmerBox(modifier: Modifier = Modifier) {
+    Box(modifier.background(shimmerBrush()))
+}
+
+fun Modifier.bounceClick(onClick: () -> Unit): Modifier = composed {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val s by animateFloatAsState(if (pressed) 0.95f else 1f, label = "bounce")
+    this.graphicsLayer { scaleX = s; scaleY = s }
+        .clickable(interactionSource = src, indication = null, onClick = onClick)
+}
+
+@Composable
+fun Logo(logoSize: Dp, modifier: Modifier = Modifier) {
+    val a = MaterialTheme.colorScheme.primary
+    val b = MaterialTheme.colorScheme.secondary
+    Canvas(modifier.size(logoSize)) {
+        val w = this.size.width
+        val r = w / 2f * 0.96f
+        val hex = Path().apply {
+            for (i in 0 until 6) {
+                val ang = Math.toRadians((60 * i - 90).toDouble())
+                val px = w / 2f + r * cos(ang).toFloat()
+                val py = w / 2f + r * sin(ang).toFloat()
+                if (i == 0) moveTo(px, py) else lineTo(px, py)
+            }
+            close()
+        }
+        drawPath(hex, Brush.linearGradient(listOf(a, b), start = Offset.Zero, end = Offset(w, w)))
+        val play = Path().apply {
+            moveTo(w * 0.42f, w * 0.30f)
+            lineTo(w * 0.42f, w * 0.70f)
+            lineTo(w * 0.73f, w * 0.50f)
+            close()
+        }
+        drawPath(play, Color.Black)
+    }
+}
+
+@Composable
+fun Poster(model: Any?, desc: String?, modifier: Modifier = Modifier) {
+    SubcomposeAsyncImage(
+        model = model,
+        contentDescription = desc,
+        contentScale = ContentScale.Crop,
+        modifier = modifier,
+        loading = { ShimmerBox(Modifier.fillMaxSize()) },
+        error = {
+            Box(
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) { Logo(30.dp) }
+        },
+    )
+}
+
+@Composable
+fun HomeSkeleton() {
+    Column(Modifier.fillMaxSize()) {
+        ShimmerBox(Modifier.fillMaxWidth().height(470.dp))
+        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            repeat(3) {
+                ShimmerBox(Modifier.width(124.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(14.dp)))
+            }
+        }
+    }
+}
 
 private val Scheme = darkColorScheme(
     primary = Color(0xFFA384FF),
@@ -137,7 +239,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun PosterCard(item: Item, onClick: () -> Unit, modifier: Modifier = Modifier, rank: Int? = null) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)) {
+    Column(modifier.bounceClick(onClick).clip(RoundedCornerShape(14.dp))) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -146,12 +248,7 @@ fun PosterCard(item: Item, onClick: () -> Unit, modifier: Modifier = Modifier, r
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp)),
         ) {
-            AsyncImage(
-                model = item.poster,
-                contentDescription = item.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            Poster(item.poster, item.title, Modifier.fillMaxSize())
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(colorStops = arrayOf(0.5f to Color.Transparent, 1f to Color(0xEE000000))),
@@ -197,13 +294,12 @@ fun PosterCard(item: Item, onClick: () -> Unit, modifier: Modifier = Modifier, r
 @Composable
 fun WideCard(h: Hist, onClick: () -> Unit) {
     Box(
-        Modifier.width(210.dp).aspectRatio(16f / 10f)
+        Modifier.width(210.dp).bounceClick(onClick).aspectRatio(16f / 10f)
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp)),
     ) {
-        AsyncImage(h.poster, h.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Poster(h.poster, h.title, Modifier.fillMaxSize())
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(colorStops = arrayOf(0.3f to Color.Transparent, 1f to Color(0xF0000000))),
@@ -236,11 +332,11 @@ fun EpisodeRow(ep: Episode, poster: String, current: Boolean, onClick: () -> Uni
     val primary = MaterialTheme.colorScheme.primary
     Row(
         Modifier.fillMaxWidth()
+            .bounceClick(onClick)
             .padding(horizontal = 16.dp, vertical = 5.dp)
             .clip(shape)
             .background(if (current) primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface)
             .border(1.dp, if (current) primary else MaterialTheme.colorScheme.outline, shape)
-            .clickable(onClick = onClick)
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -250,7 +346,7 @@ fun EpisodeRow(ep: Episode, poster: String, current: Boolean, onClick: () -> Uni
                 .clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
-            AsyncImage(poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Poster(poster, null, Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Color(0x55000000)))
             Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.align(Alignment.Center).size(28.dp))
             if (ep.num.isNotBlank()) {

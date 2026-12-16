@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -57,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -101,7 +104,7 @@ fun HomeScreen(open: (String) -> Unit, onSearch: () -> Unit) {
         modifier = Modifier.fillMaxSize(),
     ) {
         when (val s = state) {
-            UiState.Loading -> Loading()
+            UiState.Loading -> HomeSkeleton()
             is UiState.Error -> ErrorView(s.msg) { state = UiState.Loading; tick++ }
             is UiState.Ok -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = NavPad)) {
                 item { Hero(s.data.firstOrNull()?.items?.take(6).orEmpty(), updated, open, onSearch) }
@@ -198,15 +201,18 @@ private fun Hero(list: List<Item>, updated: String, open: (String) -> Unit, onSe
         }
         // Top bar
         Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
+            Logo(34.dp)
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(
                     "DONGHIVE",
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        brush = Brush.linearGradient(listOf(Color.White, MaterialTheme.colorScheme.secondary)),
+                    ),
                     fontWeight = FontWeight.Black,
-                    color = MaterialTheme.colorScheme.primary,
+                    letterSpacing = 2.sp,
                 )
                 if (updated.isNotBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -235,7 +241,7 @@ fun BrowseScreen(open: (String) -> Unit) {
     val statuses = listOf("" to "Semua", "Ongoing" to "Ongoing", "Completed" to "Tamat")
     var order by remember { mutableStateOf("update") }
     var status by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Text(
             "Jelajahi",
             style = MaterialTheme.typography.headlineSmall,
@@ -265,7 +271,7 @@ fun SearchScreen(open: (String) -> Unit) {
         delay(450)
         submitted = q.trim()
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         OutlinedTextField(
             value = q,
             onValueChange = { q = it },
@@ -313,7 +319,7 @@ fun DetailScreen(url: String, onBack: () -> Unit, onPlay: (String) -> Unit) {
         }
         IconButton(
             onClick = onBack,
-            modifier = Modifier.padding(8.dp).background(Color(0x99000000), CircleShape),
+            modifier = Modifier.statusBarsPadding().padding(8.dp).background(Color(0x99000000), CircleShape),
         ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali", tint = Color.White) }
     }
 }
@@ -324,7 +330,7 @@ private fun DetailBody(d: Detail, onPlay: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val first = d.episodes.lastOrNull()
     val latest = d.episodes.firstOrNull()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Box(Modifier.fillMaxWidth().height(340.dp)) {
                 AsyncImage(d.poster, null, Modifier.fillMaxSize().alpha(0.4f), contentScale = ContentScale.Crop)
