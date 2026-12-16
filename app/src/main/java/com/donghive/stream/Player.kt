@@ -13,6 +13,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,13 +24,16 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +61,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+
+private fun String.norm() = trimEnd('/')
 
 @Composable
 fun PlayerScreen(
@@ -63,9 +72,12 @@ fun PlayerScreen(
     onEpisode: (String) -> Unit,
     onSeries: (String) -> Unit,
 ) {
+    val ctx = LocalContext.current
     var state by remember(url) { mutableStateOf<UiState<PlayerData>>(UiState.Loading) }
+    var detail by remember(url) { mutableStateOf<Detail?>(null) }
     var sel by remember(url) { mutableIntStateOf(0) }
     var tick by remember(url) { mutableIntStateOf(0) }
+
     LaunchedEffect(url, tick) {
         try {
             state = UiState.Ok(Repo.player(url))
@@ -76,61 +88,177 @@ fun PlayerScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+    val d = (state as? UiState.Ok)?.data
+    val seriesUrl = d?.series
+
+    // Daftar episode live (refresh tiap 60 dtk)
+    LaunchedEffect(seriesUrl) {
+        if (seriesUrl != null) while (true) {
+            try {
+                detail = Repo.detail(seriesUrl)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // abaikan; coba lagi siklus berikutnya
+            }
+            delay(60_000)
+        }
+    }
+
+    val eps = detail?.episodes.orEmpty()
+    val idx = eps.indexOfFirst { it.url.norm() == url.norm() }
+    val curEp = eps.getOrNull(idx)
+    val prevUrl = d?.prev ?: if (idx >= 0) eps.getOrNull(idx + 1)?.url else null
+    val nextUrl = d?.next ?: eps.getOrNull(idx - 1)?.url
+
+    LaunchedEffect(d, detail) {
+        if (d != null) {
+            History.add(
+                ctx,
+                Hist(
+                    key = d.series ?: url,
+                    title = detail?.title?.ifBlank { null } ?: d.title,
+                    poster = detail?.poster.orEmpty(),
+                    url = url,
+                    badge = curEp?.num?.takeIf { it.isNotBlank() }?.let { "Ep $it" }.orEmpty(),
+                ),
+            )
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(Color.Black)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") }
             Text(
-                (state as? UiState.Ok)?.data?.title.orEmpty(),
+                d?.title.orEmpty(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
         }
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
+            val cur = d?.mirrors?.getOrNull(sel)
+            when {
+                cur != null -> PlayerWebView(cur.url, Modifier.fillMaxSize())
+                state is UiState.Loading -> Loading()
+            }
+        }
+
         when (val s = state) {
-            UiState.Loading -> Loading()
+            UiState.Loading -> Unit
             is UiState.Error -> ErrorView(s.msg) { state = UiState.Loading; tick++ }
             is UiState.Ok -> {
-                val d = s.data
-                val cur = d.mirrors.getOrNull(sel)
-                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
-                    if (cur != null) PlayerWebView(cur.url, Modifier.fillMaxSize())
+                val listState = rememberLazyListState()
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    item {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Text(
+                                s.data.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            if (curEp != null) {
+                                Text(
+                                    "Episode ${curEp.num}" + if (curEp.date.isNotBlank()) " · ${curEp.date}" else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { prevUrl?.let(onEpisode) },
+                                enabled = prevUrl != null,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp),
+                            ) { Icon(Icons.Filled.KeyboardArrowLeft, null); Text("Sebelumnya") }
+                            FilledTonalButton(
+                                onClick = { nextUrl?.let(onEpisode) },
+                                enabled = nextUrl != null,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp),
+                            ) { Text("Berikutnya"); Icon(Icons.Filled.KeyboardArrowRight, null) }
+                        }
+                    }
+                    item { SectionTitle("Server") }
+                    item {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            itemsIndexed(s.data.mirrors) { i, m -> FilterChip(sel == i, { sel = i }, { Text(m.name) }) }
+                        }
+                    }
+                    item {
+                        Text(
+                            "Video tidak muncul? Ganti server. “Halaman Web” memuat halaman episode langsung.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                    if (eps.isNotEmpty()) {
+                        item { SectionTitle("Pilih Episode (${eps.size})") }
+                        item { EpisodeStrip(eps, idx, onEpisode) }
+                        item { Box(Modifier.padding(top = 8.dp)) }
+                        itemsIndexed(eps, key = { _, e -> e.url }) { i, ep ->
+                            EpisodeRow(ep, detail?.poster.orEmpty(), i == idx) {
+                                if (i != idx) onEpisode(ep.url)
+                            }
+                        }
+                    } else if (seriesUrl != null) {
+                        item { Loading(Modifier.fillMaxWidth().padding(24.dp)) }
+                    }
+                    if (seriesUrl != null) {
+                        item {
+                            OutlinedButton(
+                                onClick = { onSeries(seriesUrl) },
+                                modifier = Modifier.padding(16.dp),
+                                shape = RoundedCornerShape(14.dp),
+                            ) { Text("Lihat detail donghua") }
+                        }
+                    }
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = { d.prev?.let(onEpisode) },
-                        enabled = d.prev != null,
-                        modifier = Modifier.weight(1f),
-                    ) { Icon(Icons.Filled.KeyboardArrowLeft, null); Text("Sebelumnya") }
-                    OutlinedButton(
-                        onClick = { d.series?.let(onSeries) },
-                        enabled = d.series != null,
-                    ) { Icon(Icons.Filled.List, "Semua episode") }
-                    OutlinedButton(
-                        onClick = { d.next?.let(onEpisode) },
-                        enabled = d.next != null,
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Berikutnya"); Icon(Icons.Filled.KeyboardArrowRight, null) }
-                }
+            }
+        }
+    }
+}
+
+/** Strip nomor episode horizontal; otomatis scroll ke episode yang sedang diputar. */
+@Composable
+private fun EpisodeStrip(eps: List<Episode>, current: Int, onEpisode: (String) -> Unit) {
+    val state = rememberLazyListState()
+    LaunchedEffect(current, eps.size) {
+        if (current >= 0) state.scrollToItem((current - 2).coerceAtLeast(0))
+    }
+    val primary = MaterialTheme.colorScheme.primary
+    LazyRow(
+        state = state,
+        contentPadding = PaddingValues(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        itemsIndexed(eps) { i, ep ->
+            val on = i == current
+            val shape = RoundedCornerShape(12.dp)
+            Box(
+                Modifier.clip(shape)
+                    .background(if (on) primary else MaterialTheme.colorScheme.surfaceVariant)
+                    .border(1.dp, if (on) primary else MaterialTheme.colorScheme.outline, shape)
+                    .clickable { if (!on) onEpisode(ep.url) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
-                    "Server",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(start = 16.dp, bottom = 6.dp),
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    itemsIndexed(d.mirrors) { i, m -> FilterChip(sel == i, { sel = i }, { Text(m.name) }) }
-                }
-                Text(
-                    "Jika video tidak muncul, ganti server. “Halaman Web” memuat halaman episode langsung.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp),
+                    ep.num.ifBlank { "${eps.size - i}" },
+                    fontWeight = FontWeight.Bold,
+                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 )
             }
         }

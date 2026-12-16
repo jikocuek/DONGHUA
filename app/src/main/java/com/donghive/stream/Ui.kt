@@ -1,22 +1,32 @@
 package com.donghive.stream
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -32,27 +42,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+val NavPad = 100.dp
+
 private val Scheme = darkColorScheme(
-    primary = Color(0xFF9C7BFF),
-    onPrimary = Color(0xFF10081F),
+    primary = Color(0xFFA384FF),
+    onPrimary = Color(0xFF0E0524),
     secondary = Color(0xFF3DDCFF),
-    background = Color(0xFF0B0B14),
-    surface = Color(0xFF14141F),
-    surfaceVariant = Color(0xFF1E1E2C),
-    onBackground = Color(0xFFEDEDF7),
-    onSurface = Color(0xFFEDEDF7),
-    onSurfaceVariant = Color(0xFFA8A8BF),
+    background = Color.Black,
+    surface = Color(0xFF0C0C0F),
+    surfaceVariant = Color(0xFF17171D),
+    onBackground = Color(0xFFF2F2FA),
+    onSurface = Color(0xFFF2F2FA),
+    onSurfaceVariant = Color(0xFF9A9AAE),
+    outline = Color(0xFF2A2A35),
 )
 
 @Composable
@@ -98,19 +114,37 @@ fun Chip(text: String, bg: Color, fg: Color, modifier: Modifier = Modifier) {
             .padding(horizontal = 6.dp, vertical = 2.dp),
         color = fg,
         style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
         maxLines = 1,
     )
 }
 
 @Composable
-fun PosterCard(item: Item, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Row(modifier.padding(start = 16.dp, top = 22.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(width = 4.dp, height = 18.dp).clip(CircleShape)
+                .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))),
+        )
+        Text(
+            text,
+            modifier = Modifier.padding(start = 10.dp),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+fun PosterCard(item: Item, onClick: () -> Unit, modifier: Modifier = Modifier, rank: Int? = null) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp)),
         ) {
             AsyncImage(
                 model = item.poster,
@@ -120,17 +154,24 @@ fun PosterCard(item: Item, onClick: () -> Unit, modifier: Modifier = Modifier) {
             )
             Box(
                 Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(0.55f to Color.Transparent, 1f to Color(0xDD000000)),
-                    ),
+                    Brush.verticalGradient(colorStops = arrayOf(0.5f to Color.Transparent, 1f to Color(0xEE000000))),
                 ),
             )
+            if (rank != null) {
+                Text(
+                    "$rank",
+                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 2.dp),
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.Black,
+                    color = Color.White,
+                )
+            }
             if (item.badge.isNotBlank()) {
                 Chip(
                     item.badge,
                     MaterialTheme.colorScheme.primary,
                     MaterialTheme.colorScheme.onPrimary,
-                    Modifier.align(Alignment.BottomStart).padding(6.dp),
+                    Modifier.align(if (rank != null) Alignment.TopStart else Alignment.BottomStart).padding(6.dp),
                 )
             }
             if (item.type.isNotBlank()) {
@@ -147,8 +188,143 @@ fun PosterCard(item: Item, onClick: () -> Unit, modifier: Modifier = Modifier) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(top = 7.dp, bottom = 2.dp, start = 2.dp),
         )
+    }
+}
+
+@Composable
+fun WideCard(h: Hist, onClick: () -> Unit) {
+    Box(
+        Modifier.width(210.dp).aspectRatio(16f / 10f)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+    ) {
+        AsyncImage(h.poster, h.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(colorStops = arrayOf(0.3f to Color.Transparent, 1f to Color(0xF0000000))),
+            ),
+        )
+        Icon(
+            Icons.Filled.PlayArrow, null, tint = Color.White,
+            modifier = Modifier.align(Alignment.Center).size(38.dp)
+                .background(Color(0x66000000), CircleShape).padding(4.dp),
+        )
+        Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
+            if (h.badge.isNotBlank()) {
+                Chip(h.badge, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
+            }
+            Text(
+                h.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun EpisodeRow(ep: Episode, poster: String, current: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    val primary = MaterialTheme.colorScheme.primary
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 5.dp)
+            .clip(shape)
+            .background(if (current) primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface)
+            .border(1.dp, if (current) primary else MaterialTheme.colorScheme.outline, shape)
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.width(112.dp).aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            AsyncImage(poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(Color(0x55000000)))
+            Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.align(Alignment.Center).size(28.dp))
+            if (ep.num.isNotBlank()) {
+                Chip("EP ${ep.num}", Color(0xCC000000), Color.White, Modifier.align(Alignment.BottomStart).padding(5.dp))
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                ep.title.ifBlank { "Episode ${ep.num}" },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (ep.date.isNotBlank()) {
+                Text(
+                    ep.date,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            if (current) {
+                Text(
+                    "● Sedang diputar",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = primary,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+class Tab(val route: String, val label: String, val icon: ImageVector)
+
+/** Navbar melayang berbentuk pil. */
+@Composable
+fun FloatingNav(tabs: List<Tab>, current: String?, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+    val primary = MaterialTheme.colorScheme.primary
+    val shape = RoundedCornerShape(32.dp)
+    Row(
+        modifier
+            .shadow(20.dp, shape, ambientColor = primary, spotColor = primary)
+            .clip(shape)
+            .background(Color(0xF2101014))
+            .border(1.dp, Color(0x33FFFFFF), shape)
+            .padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tabs.forEach { t ->
+            val sel = current == t.route
+            Row(
+                Modifier.clip(CircleShape)
+                    .background(if (sel) primary.copy(alpha = 0.2f) else Color.Transparent)
+                    .clickable { onSelect(t.route) }
+                    .padding(horizontal = if (sel) 18.dp else 16.dp, vertical = 11.dp)
+                    .animateContentSize(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(t.icon, t.label, tint = if (sel) primary else Color(0xFF8A8A99))
+                AnimatedVisibility(sel) {
+                    Text(
+                        t.label,
+                        color = primary,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 8.dp),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -158,6 +334,7 @@ fun PagedGrid(
     key: Any?,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
+    bottomPad: Dp = 0.dp,
     loader: suspend (Int) -> List<Item>,
 ) {
     var items by remember(key) { mutableStateOf(emptyList<Item>()) }
@@ -193,9 +370,9 @@ fun PagedGrid(
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(110.dp),
-        contentPadding = PaddingValues(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 14.dp + bottomPad),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = modifier,
     ) {
         itemsIndexed(items, key = { _, it -> it.url }) { i, item ->

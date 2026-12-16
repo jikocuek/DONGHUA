@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,12 +18,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
@@ -52,36 +53,45 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-// ───────────────────────── HOME (auto-refresh tiap 60 dtk) ─────────────────────────
+// ───────────────────────── HOME (live, auto-refresh 30 dtk) ─────────────────────────
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(open: (String) -> Unit) {
+fun HomeScreen(open: (String) -> Unit, onSearch: () -> Unit) {
+    val ctx = LocalContext.current
     var state by remember { mutableStateOf<UiState<List<Section>>>(UiState.Loading) }
     var tick by remember { mutableIntStateOf(0) }
     var refreshing by remember { mutableStateOf(false) }
+    var updated by remember { mutableStateOf("") }
+    var hist by remember { mutableStateOf(History.all(ctx)) }
 
     LaunchedEffect(Unit) {
         while (true) {
-            delay(60_000)
+            delay(30_000)
             tick++
         }
     }
     LaunchedEffect(tick) {
         try {
             state = UiState.Ok(Repo.home())
+            updated = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (state !is UiState.Ok) state = UiState.Error(e.message ?: "Gagal memuat")
         }
+        hist = History.all(ctx)
         refreshing = false
     }
 
@@ -93,23 +103,31 @@ fun HomeScreen(open: (String) -> Unit) {
         when (val s = state) {
             UiState.Loading -> Loading()
             is UiState.Error -> ErrorView(s.msg) { state = UiState.Loading; tick++ }
-            is UiState.Ok -> LazyColumn(Modifier.fillMaxSize()) {
-                item { Hero(s.data.firstOrNull()?.items?.take(6).orEmpty(), open) }
-                items(s.data) { sec ->
-                    Text(
-                        sec.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 10.dp),
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(sec.items, key = { it.url }) { PosterCard(it, { open(it.url) }, Modifier.width(120.dp)) }
+            is UiState.Ok -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = NavPad)) {
+                item { Hero(s.data.firstOrNull()?.items?.take(6).orEmpty(), updated, open, onSearch) }
+                if (hist.isNotEmpty()) {
+                    item { SectionTitle("Lanjutkan Menonton") }
+                    item {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) { items(hist, key = { it.key }) { h -> WideCard(h) { open(h.url) } } }
                     }
                 }
-                item { Box(Modifier.height(24.dp)) }
+                items(s.data) { sec ->
+                    Column {
+                        SectionTitle(sec.title)
+                        val ranked = sec.title.contains("popul", true) || sec.title.contains("top", true)
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            itemsIndexed(sec.items, key = { _, it -> it.url }) { i, it ->
+                                PosterCard(it, { open(it.url) }, Modifier.width(124.dp), rank = if (ranked) i + 1 else null)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -117,8 +135,7 @@ fun HomeScreen(open: (String) -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Hero(list: List<Item>, open: (String) -> Unit) {
-    if (list.isEmpty()) return
+private fun Hero(list: List<Item>, updated: String, open: (String) -> Unit, onSearch: () -> Unit) {
     val pager = rememberPagerState { list.size }
     LaunchedEffect(list.size) {
         if (list.size > 1) while (true) {
@@ -126,51 +143,86 @@ private fun Hero(list: List<Item>, open: (String) -> Unit) {
             pager.animateScrollToPage((pager.currentPage + 1) % list.size)
         }
     }
-    Box(Modifier.fillMaxWidth().height(380.dp)) {
-        HorizontalPager(pager, Modifier.fillMaxSize()) { i ->
-            val it = list[i]
-            Box(Modifier.fillMaxSize().clickable { open(it.url) }) {
-                AsyncImage(it.poster, it.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.3f to Color.Transparent,
-                                1f to MaterialTheme.colorScheme.background,
+    Box(Modifier.fillMaxWidth().height(470.dp)) {
+        if (list.isNotEmpty()) {
+            HorizontalPager(pager, Modifier.fillMaxSize()) { i ->
+                val it = list[i]
+                Box(Modifier.fillMaxSize().clickable { open(it.url) }) {
+                    AsyncImage(it.poster, it.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0f to Color(0x99000000),
+                                    0.25f to Color.Transparent,
+                                    0.55f to Color(0x33000000),
+                                    1f to Color.Black,
+                                ),
                             ),
                         ),
-                    ),
-                )
-                Column(Modifier.align(Alignment.BottomStart).padding(16.dp).padding(bottom = 14.dp)) {
-                    if (it.badge.isNotBlank()) {
-                        Chip(it.badge, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
-                    }
-                    Text(
-                        it.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(vertical = 6.dp),
                     )
-                    Button(onClick = { open(it.url) }) {
-                        Icon(Icons.Filled.PlayArrow, null)
-                        Text("Tonton")
+                    Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp).padding(bottom = 30.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (it.badge.isNotBlank()) {
+                                Chip(it.badge, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
+                            }
+                            if (it.type.isNotBlank()) Chip(it.type, Color(0x55FFFFFF), Color.White)
+                        }
+                        Text(
+                            it.title,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
+                        )
+                        Button(onClick = { open(it.url) }, shape = RoundedCornerShape(14.dp)) {
+                            Icon(Icons.Filled.PlayArrow, null)
+                            Text("Tonton sekarang", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
-        }
-        Row(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            repeat(list.size) { i ->
-                Box(
-                    Modifier.size(if (i == pager.currentPage) 16.dp else 6.dp, 6.dp)
-                        .clip(CircleShape)
-                        .background(if (i == pager.currentPage) MaterialTheme.colorScheme.primary else Color(0x66FFFFFF)),
-                )
+            Row(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                repeat(list.size) { i ->
+                    val on = i == pager.currentPage
+                    Box(
+                        Modifier.size(if (on) 18.dp else 6.dp, 6.dp).clip(CircleShape)
+                            .background(if (on) MaterialTheme.colorScheme.primary else Color(0x66FFFFFF)),
+                    )
+                }
             }
+        }
+        // Top bar
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "DONGHIVE",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Black,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                if (updated.isNotBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFF4D6D)))
+                        Text(
+                            "  LIVE · $updated",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xCCFFFFFF),
+                        )
+                    }
+                }
+            }
+            IconButton(
+                onClick = onSearch,
+                modifier = Modifier.background(Color(0x66000000), CircleShape),
+            ) { Icon(Icons.Filled.Search, "Cari", tint = Color.White) }
         }
     }
 }
@@ -184,14 +236,20 @@ fun BrowseScreen(open: (String) -> Unit) {
     var order by remember { mutableStateOf("update") }
     var status by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
+        Text(
+            "Jelajahi",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(start = 16.dp, top = 14.dp),
+        )
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(orders) { (k, v) -> FilterChip(order == k, { order = k }, { Text(v) }) }
             items(statuses) { (k, v) -> FilterChip(status == k, { status = k }, { Text(v) }) }
         }
-        PagedGrid(key = order + status, onOpen = open, modifier = Modifier.weight(1f)) { p ->
+        PagedGrid(key = order + status, onOpen = open, modifier = Modifier.weight(1f), bottomPad = NavPad) { p ->
             Repo.browse(p, order, status)
         }
     }
@@ -204,7 +262,7 @@ fun SearchScreen(open: (String) -> Unit) {
     var q by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf("") }
     LaunchedEffect(q) {
-        delay(500)
+        delay(450)
         submitted = q.trim()
     }
     Column(Modifier.fillMaxSize()) {
@@ -214,11 +272,11 @@ fun SearchScreen(open: (String) -> Unit) {
             singleLine = true,
             placeholder = { Text("Cari donghua…") },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
         )
         if (submitted.length >= 2) {
-            PagedGrid(key = submitted, onOpen = open, modifier = Modifier.weight(1f)) { p ->
+            PagedGrid(key = submitted, onOpen = open, modifier = Modifier.weight(1f), bottomPad = NavPad) { p ->
                 Repo.search(submitted, p)
             }
         } else {
@@ -229,19 +287,22 @@ fun SearchScreen(open: (String) -> Unit) {
     }
 }
 
-// ───────────────────────── DETAIL ─────────────────────────
+// ───────────────────────── DETAIL (live, refresh 60 dtk) ─────────────────────────
 
 @Composable
 fun DetailScreen(url: String, onBack: () -> Unit, onPlay: (String) -> Unit) {
     var state by remember(url) { mutableStateOf<UiState<Detail>>(UiState.Loading) }
     var tick by remember(url) { mutableIntStateOf(0) }
     LaunchedEffect(url, tick) {
-        try {
-            state = UiState.Ok(Repo.detail(url))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            state = UiState.Error(e.message ?: "Gagal memuat")
+        while (true) {
+            try {
+                state = UiState.Ok(Repo.detail(url))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (state !is UiState.Ok) state = UiState.Error(e.message ?: "Gagal memuat")
+            }
+            delay(60_000)
         }
     }
     Box(Modifier.fillMaxSize()) {
@@ -263,19 +324,13 @@ private fun DetailBody(d: Detail, onPlay: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val first = d.episodes.lastOrNull()
     val latest = d.episodes.firstOrNull()
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
-            Box(Modifier.fillMaxWidth().height(320.dp)) {
-                AsyncImage(
-                    d.poster, null,
-                    Modifier.fillMaxSize().alpha(0.35f),
-                    contentScale = ContentScale.Crop,
-                )
+            Box(Modifier.fillMaxWidth().height(340.dp)) {
+                AsyncImage(d.poster, null, Modifier.fillMaxSize().alpha(0.4f), contentScale = ContentScale.Crop)
                 Box(
                     Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(0f to Color.Transparent, 1f to MaterialTheme.colorScheme.background),
-                        ),
+                        Brush.verticalGradient(colorStops = arrayOf(0f to Color.Transparent, 1f to Color.Black)),
                     ),
                 )
                 Row(
@@ -285,7 +340,7 @@ private fun DetailBody(d: Detail, onPlay: (String) -> Unit) {
                 ) {
                     AsyncImage(
                         d.poster, d.title,
-                        Modifier.width(120.dp).height(180.dp).clip(RoundedCornerShape(12.dp)),
+                        Modifier.width(124.dp).height(186.dp).clip(RoundedCornerShape(14.dp)),
                         contentScale = ContentScale.Crop,
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -311,17 +366,19 @@ private fun DetailBody(d: Detail, onPlay: (String) -> Unit) {
         }
         item {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (first != null) Button(onClick = { onPlay(first.url) }) {
-                    Icon(Icons.Filled.PlayArrow, null); Text("Mulai")
+                if (first != null) Button(onClick = { onPlay(first.url) }, shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Filled.PlayArrow, null); Text("Mulai Ep ${first.num}")
                 }
-                if (latest != null && latest != first) OutlinedButton(onClick = { onPlay(latest.url) }) {
-                    Text("Episode terbaru")
+                if (latest != null && latest != first) {
+                    OutlinedButton(onClick = { onPlay(latest.url) }, shape = RoundedCornerShape(14.dp)) {
+                        Text("Terbaru Ep ${latest.num}")
+                    }
                 }
             }
         }
         if (d.genres.isNotEmpty()) item {
             FlowRow(
-                Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) { d.genres.forEach { SuggestionChip(onClick = {}, label = { Text(it) }) } }
         }
@@ -332,17 +389,10 @@ private fun DetailBody(d: Detail, onPlay: (String) -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = if (expanded) Int.MAX_VALUE else 4,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable { expanded = !expanded }.padding(horizontal = 16.dp, vertical = 6.dp),
+                modifier = Modifier.clickable { expanded = !expanded }.padding(horizontal = 16.dp, vertical = 4.dp),
             )
         }
-        item {
-            Text(
-                "Episode (${d.episodes.size})",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
-            )
-        }
+        item { SectionTitle("Episode (${d.episodes.size})") }
         if (d.episodes.isEmpty()) item {
             Text(
                 "Belum ada episode.",
@@ -351,31 +401,7 @@ private fun DetailBody(d: Detail, onPlay: (String) -> Unit) {
             )
         }
         items(d.episodes, key = { it.url }) { ep ->
-            Row(
-                Modifier.fillMaxWidth()
-                    .clickable { onPlay(ep.url) }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    ep.num.ifBlank { "•" },
-                    Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.secondary,
-                )
-                Column(Modifier.weight(1f)) {
-                    Text(ep.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                    if (ep.date.isNotBlank()) Text(
-                        ep.date,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Icon(Icons.Filled.PlayArrow, null, tint = MaterialTheme.colorScheme.primary)
-            }
+            EpisodeRow(ep, d.poster, false) { onPlay(ep.url) }
         }
-        item { Box(Modifier.height(24.dp)) }
     }
 }

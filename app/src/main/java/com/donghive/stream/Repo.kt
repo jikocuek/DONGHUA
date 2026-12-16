@@ -39,7 +39,7 @@ object Repo {
     const val UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
         "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
 
-    private val client = OkHttpClient.Builder()
+    val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
@@ -58,12 +58,21 @@ object Repo {
     }
 
     private fun Element.poster(): String {
-        val img = selectFirst("img") ?: return ""
-        for (k in listOf("data-lazy-src", "data-src", "src")) {
-            val v = img.absUrl(k)
-            if (v.isNotBlank() && !v.startsWith("data:")) return v
+        for (img in select("img")) {
+            for (k in listOf("data-lazy-src", "data-src", "data-original", "src")) {
+                val v = img.absUrl(k)
+                if (v.isNotBlank() && !v.startsWith("data:")) return v
+            }
+            val set = img.attr("data-lazy-srcset").ifBlank { img.attr("srcset") }
+            val first = set.split(",").firstOrNull()?.trim()?.substringBefore(" ").orEmpty()
+            if (first.isNotBlank() && !first.startsWith("data:")) {
+                return org.jsoup.internal.StringUtil.resolve(img.baseUri(), first)
+            }
         }
-        return ""
+        // Fallback: background-image di style
+        val style = selectFirst("[style*=url(]")?.attr("style").orEmpty()
+        val m = Regex("""url\(['"]?([^'")]+)""").find(style)?.groupValues?.get(1)
+        return m?.let { org.jsoup.internal.StringUtil.resolve(baseUri(), it) }.orEmpty()
     }
 
     private fun cards(root: Element): List<Item> = root.select("article.bs").mapNotNull { a ->

@@ -1,27 +1,27 @@
 package com.donghive.stream
 
 import android.util.Base64
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-
-private class Tab(val route: String, val label: String, val icon: ImageVector)
 
 private const val B64 = Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
 private fun enc(u: String) = Base64.encodeToString(u.toByteArray(), B64)
@@ -39,31 +39,17 @@ fun App() {
     val open: (String) -> Unit = { url ->
         nav.navigate(if (url.contains("-episode-")) "player/${enc(url)}" else "detail/${enc(url)}")
     }
+    val goTab: (String) -> Unit = { r ->
+        nav.navigate(r) {
+            popUpTo("home") { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
 
-    Scaffold(
-        bottomBar = {
-            if (tabs.any { it.route == route }) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    tabs.forEach { t ->
-                        NavigationBarItem(
-                            selected = route == t.route,
-                            onClick = {
-                                nav.navigate(t.route) {
-                                    popUpTo("home") { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(t.icon, null) },
-                            label = { Text(t.label) },
-                        )
-                    }
-                }
-            }
-        },
-    ) { pad ->
-        NavHost(nav, startDestination = "home", modifier = Modifier.padding(pad)) {
-            composable("home") { HomeScreen(open) }
+    Box(Modifier.fillMaxSize()) {
+        NavHost(nav, startDestination = "home", modifier = Modifier.fillMaxSize()) {
+            composable("home") { HomeScreen(open, onSearch = { goTab("search") }) }
             composable("browse") { BrowseScreen(open) }
             composable("search") { SearchScreen(open) }
             composable("detail/{u}") { e ->
@@ -83,6 +69,14 @@ fun App() {
                     onSeries = { u -> nav.navigate("detail/${enc(u)}") },
                 )
             }
+        }
+        AnimatedVisibility(
+            visible = tabs.any { it.route == route },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
+        ) {
+            FloatingNav(tabs, route, goTab)
         }
     }
 }
